@@ -1,0 +1,16 @@
+# vault.example.yml — copy to _stack/vault.yml and fill in real values.
+# _stack/vault.yml is gitignored and must never be committed.
+
+# Primary domain for the prod environment
+domain: example.com
+
+# Application database password
+db_password: changeme
+
+# kubeadm bootstrap token per env, used only by `d bootstrap` (kubeadm init/join).
+# Generate with `kubeadm token generate`; format [a-z0-9]{6}.[a-z0-9]{16}.
+kubeadm:
+  prod:
+    token: changeme
+  test:
+    token: changeme

@@ -1,0 +1,5 @@
+namespace: myapp
+instances:
+  !include instances.yml
+services:
+  !include services.yml

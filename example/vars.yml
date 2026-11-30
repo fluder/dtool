@@ -1,0 +1,13 @@
+# Variables rendered into stack.yml and service definitions.
+# vault.* values come from _stack/vault.yml (gitignored).
+
+# Required. Unique id of this stack: set as the STACK_ID label on the docker
+# networks, volumes, images and containers d creates, and used to find them.
+# Use a different value per project.
+stack_id: example-stack
+
+user: root
+key_filename: root.pem
+rsync_exclude: "node_modules;/root.pem;/_stack/vault.yml;"
+
+domain: "{{ vault.domain }}"

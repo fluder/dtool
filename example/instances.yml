@@ -1,0 +1,11 @@
+dev: {}
+
+prod:
+  main:
+    public_ip: 203.0.113.10   # replace with your server's IP
+    root: true
+
+test:
+  main:
+    public_ip: 203.0.113.20   # replace with your test server's IP
+    root: true

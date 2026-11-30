@@ -1,0 +1,15 @@
+webapp:
+  build: webapp        # builds from webapp/Dockerfile in the project root
+  instance: main
+  mem_limit: 256M
+  expose:
+    8080: 8080
+  env:
+    REDIS_URL: redis://redis:6379
+    DB_PASSWORD: "{{ vault.db_password }}"
+    DOMAIN: "{{ domain }}"
+
+redis:
+  run: redis:7
+  instance: main
+  mem_limit: 128M

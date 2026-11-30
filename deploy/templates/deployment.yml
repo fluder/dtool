@@ -1,0 +1,72 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ name }}
+  namespace: {{ namespace }}
+spec:
+  selector:
+    matchLabels:
+      name: {{ name }}
+  replicas: {{ replicas }}
+  template:
+    metadata:
+      labels:
+        name: {{ name }}
+        namespace: {{ namespace }}
+        {% if nonce %}
+        nonce: {{ nonce }}
+        {% endif %}
+        {% if groups %}
+        {% for group in groups %}
+        group_{{ group }}: "true"
+        {% endfor %}
+        {% endif %}
+    spec:
+      hostname: {{ name }}
+      hostNetwork: {% if host_network %}true{% else %}false{% endif %}
+      hostPID: {% if host_pid %}true{% else %}false{% endif %}
+      dnsPolicy: ClusterFirst
+      restartPolicy: {% if is_oneshot %}Never{% else %}Always{% endif %}
+      terminationGracePeriodSeconds: 30
+      {% if instance_name %}
+      nodeSelector:
+        node: {{ instance_name }}
+      {% endif %}
+      schedulerName: default-scheduler
+      containers:
+      - name: {{ name }}
+        image: {% if local_image %}registry:5000/{% endif %}{{ image_name }}
+        resources:
+          {% if mem_limit %}
+          limits:
+            memory: {{ mem_limit }}
+          {% endif %}
+        terminationMessagePath: /dev/termination-log
+        terminationMessagePolicy: File
+        imagePullPolicy: {% if local_image %}Always{% else%}IfNotPresent{% endif %}
+        securityContext:
+          privileged: {% if privileged %}true{% else %}false{% endif %}
+        env:
+        {% for key, value in (envs or {}).items() %}
+        - name: {{ key }}
+          value: {{ value|json }}
+        {% endfor %}
+        {% if cmd %}
+        args: {{ cmd|json }}
+        {% endif %}
+        {% if volumes %}
+        volumeMounts:
+        {% for volume_in_container, volume_on_instance in volumes.items() %}
+        - name: {{ hashlib.md5(volume_on_instance.replace(".", "-").replace("_", "-").replace("/", "").encode("utf8")).hexdigest() }}
+          mountPath: {{ volume_in_container }}
+        {% endfor %}
+        {% endif %}
+      {% if volumes %}
+      volumes:
+      {% for volume_in_container, volume_on_instance in volumes.items() %}
+      - name: {{ hashlib.md5(volume_on_instance.replace(".", "-").replace("_", "-").replace("/", "").encode("utf8")).hexdigest() }}
+        hostPath:
+          path: {{ "/srv/volumes/" + volume_on_instance if "/" not in volume_on_instance else volume_on_instance }}
+          type: ""
+      {% endfor %}
+      {% endif %}
