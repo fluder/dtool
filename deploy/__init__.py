@@ -51,8 +51,12 @@ from deploy.commands.gc import gc_command
 
 
 def known_envs():
-    with open("_stack/instances.yml") as fd:
-        raw_envs = yaml.safe_load(fd) or {}
+    try:
+        with open("_stack/instances.yml") as fd:
+            raw_envs = yaml.safe_load(fd) or {}
+    except FileNotFoundError:
+        # Outside a project dir: still allow `d --help` / usage output.
+        raw_envs = {}
     return set(raw_envs.keys()) | {"dev"}
 
 
