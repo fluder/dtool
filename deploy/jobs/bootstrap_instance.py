@@ -64,10 +64,6 @@ def bootstrap_instance(stack, env, instance):
     print(" - Checking for docker")
     if "command not found" in env.run("docker --version", hide=True, ignore_errors=True)["stderr"]:
         print(" - Setting up docker")
-        env.put(
-            render_template_simple("daemon.json", {}),
-            "/tmp/daemon.json"
-        )
         env.run("for pkg in docker.io docker-doc docker-compose docker-compose-v2 podman-docker containerd runc; do sudo apt-get -y remove $pkg; done")
         env.run("apt-get update -y && apt-get install -y ca-certificates curl")
         env.run("install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc")
@@ -80,12 +76,16 @@ def bootstrap_instance(stack, env, instance):
         env.run("echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu %s stable\" | tee /etc/apt/sources.list.d/docker.list > /dev/null && apt-get update -y" % codename)
         env.run("apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin")
         env.run("systemctl enable docker")
-        env.run("cp /tmp/daemon.json /etc/docker/daemon.json")
-        env.put(render_template_simple("containerd-setup.sh", {}), "/tmp/containerd-setup.sh")
-        env.run("bash /tmp/containerd-setup.sh")
-        env.run("systemctl enable containerd")
-        env.run("systemctl restart containerd")
-        env.run("systemctl restart docker")
+
+    # Applied on every bootstrap, not only on a fresh docker install, so nodes set up earlier
+    # (e.g. with the old containerd 1.x config) also get the registry:5000 settings.
+    print(" - Configuring containerd")
+    env.put(render_template_simple("containerd-setup.sh", {}), "/tmp/containerd-setup.sh")
+    env.run("bash /tmp/containerd-setup.sh")
+    print(" - Configuring docker")
+    env.put(render_template_simple("daemon.json", {}), "/tmp/daemon.json")
+    # Restart docker only when daemon.json changed: a restart stops containers run by docker.
+    env.run("cmp -s /tmp/daemon.json /etc/docker/daemon.json || (install -m 0644 /tmp/daemon.json /etc/docker/daemon.json && systemctl restart docker)")
 
     print(" - Setting up kernel modules, sysctl and swap")
     env.put(render_template_simple("node-setup.sh", {}), "/tmp/node-setup.sh")
