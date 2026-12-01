@@ -2,5 +2,6 @@
   "exec-opts": ["native.cgroupdriver=systemd"],
   "log-driver": "json-file",
   "storage-driver": "overlay2",
-  "insecure-registries":["registry:5000"]
+  "insecure-registries":["registry:5000"],
+  "ip-forward-no-drop": true
 }
