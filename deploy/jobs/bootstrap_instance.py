@@ -5,6 +5,11 @@ from deploy.utils import wait_for_cloud_init
 
 from deploy.utils import render_template_simple
 
+# Minor version of the pkgs.k8s.io apt repo; keep in sync with kubernetesVersion in templates/kubeadm-args.yml.
+KUBERNETES_VERSION = "1.37"
+# Docker apt repo codename used when download.docker.com has no repo for the host's Ubuntu release yet.
+DOCKER_FALLBACK_CODENAME = "noble"
+
 KUBEADM_TOKEN_RE = re.compile(r"^[a-z0-9]{6}\.[a-z0-9]{16}$")
 # Placeholders from vault.example.yml / docs and the kubeadm docs example: publicly known, never valid.
 KUBEADM_TOKEN_EXAMPLES = {"changeme", "abcdef.0123456789abcdef"}
@@ -67,25 +72,36 @@ def bootstrap_instance(stack, env, instance):
         env.run("apt-get update -y && apt-get install -y ca-certificates curl")
         env.run("install -m 0755 -d /etc/apt/keyrings && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc")
         env.run("chmod a+r /etc/apt/keyrings/docker.asc")
-        env.run("echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo \"$VERSION_CODENAME\") stable\" | tee /etc/apt/sources.list.d/docker.list > /dev/null && apt-get update -y")
+        codename = env.run(". /etc/os-release && echo $VERSION_CODENAME", hide=True)["stdout"].strip()
+        if "ok" not in env.run("curl -fsI https://download.docker.com/linux/ubuntu/dists/%s/Release > /dev/null && echo ok" % codename, hide=True, ignore_errors=True)["stdout"]:
+            # New Ubuntu releases get a Docker repo some time after launch; the latest LTS packages install fine meanwhile.
+            print("\033[33m - Docker has no apt repo for '%s' yet, using '%s'\033[0m" % (codename, DOCKER_FALLBACK_CODENAME))
+            codename = DOCKER_FALLBACK_CODENAME
+        env.run("echo \"deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu %s stable\" | tee /etc/apt/sources.list.d/docker.list > /dev/null && apt-get update -y" % codename)
         env.run("apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin")
         env.run("systemctl enable docker")
-        env.run("containerd config default > /tmp/config.toml")
         env.run("cp /tmp/daemon.json /etc/docker/daemon.json")
-        env.run("cat /tmp/config.toml | sed \"s/SystemdCgroup = false/SystemdCgroup = true/\" > /tmp/config_1.toml")
-        env.run('cat /tmp/config_1.toml | sed "s/registry.configs]/registry.configs]\\n[plugins.\\"io.containerd.grpc.v1.cri\\".registry.configs.\\"registry:5000\\"]\\n[plugins.\\"io.containerd.grpc.v1.cri\\".registry.configs.\\"registry:5000\\".tls]\\nca_file = \\"\\"\\ncert_file = \\"\\"\\ninsecure_skip_verify = true\\nkey_file = \\"\\"/" | sed "s/\\[plugins.\\"io.containerd.grpc.v1.cri\\".registry.mirrors]/\\[plugins.\\"io.containerd.grpc.v1.cri\\".registry.mirrors.\\"registry:5000\\"]\\nendpoint = [\\"http:\\/\\/registry:5000\\"]\\n[plugins.\\"io.containerd.grpc.v1.cri\\".registry.mirrors]/" > /etc/containerd/config.toml')
+        env.put(render_template_simple("containerd-setup.sh", {}), "/tmp/containerd-setup.sh")
+        env.run("bash /tmp/containerd-setup.sh")
         env.run("systemctl enable containerd")
         env.run("systemctl restart containerd")
         env.run("systemctl restart docker")
 
+    print(" - Setting up kernel modules, sysctl and swap")
+    env.put(render_template_simple("node-setup.sh", {}), "/tmp/node-setup.sh")
+    env.run("bash /tmp/node-setup.sh")
+
     print(" - Checking for kubernetes")
     if "command not found" in env.run("kubeadm", hide=True, ignore_errors=True)["stderr"]:
         print(" - Setting up kubernetes")
-        env.run("curl -s https://packages.cloud.google.com/apt/doc/apt-key.gpg | apt-key add")
-        env.run("echo \"deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.28/deb/ /\" | tee /etc/apt/sources.list.d/kubernetes.list")
-        env.run("curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.28/deb/Release.key | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg")
+        # apt-key is gone on Ubuntu 26.04: keep the repo key in its own keyring and reference it via signed-by.
+        env.run("install -m 0755 -d /etc/apt/keyrings")
+        env.run("curl -fsSL https://pkgs.k8s.io/core:/stable:/v%s/deb/Release.key | gpg --dearmor --yes -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg" % KUBERNETES_VERSION)
+        env.run("chmod a+r /etc/apt/keyrings/kubernetes-apt-keyring.gpg")
+        env.run("echo \"deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v%s/deb/ /\" | tee /etc/apt/sources.list.d/kubernetes.list" % KUBERNETES_VERSION)
         env.run("apt-get update")
         env.run("apt-get install -y kubelet kubeadm kubectl kubernetes-cni")
+        env.run("apt-mark hold kubelet kubeadm kubectl")
 
     if instance.is_root:
         # Master
@@ -94,16 +110,20 @@ def bootstrap_instance(stack, env, instance):
                 render_template_simple("kubeadm-args.yml", {"kubeadm_token": get_kubeadm_token(stack)}),
                 "/tmp/kubeadm-args.yml"
             )
-            env.run("kubeadm init --config /tmp/kubeadm-args.yml --ignore-preflight-errors=NumCPU,swap,SystemVerification")
+            env.run("kubeadm init --config /tmp/kubeadm-args.yml --ignore-preflight-errors=NumCPU,SystemVerification")
             env.run("mkdir -p $HOME/.kube")
             env.run("cp -i /etc/kubernetes/admin.conf $HOME/.kube/config")
-            env.run("kubectl apply -f https://raw.githubusercontent.com/coreos/flannel/master/Documentation/kube-flannel.yml")
+            # Run flannel in nftables mode, like kube-proxy (see KubeProxyConfiguration in kubeadm-args.yml).
+            env.run("curl -fsSL https://github.com/flannel-io/flannel/releases/latest/download/kube-flannel.yml -o /tmp/kube-flannel.yml")
+            env.run("sed -i -E 's/\"EnableNFTables\": *false/\"EnableNFTables\": true/' /tmp/kube-flannel.yml")
+            env.run("grep -q '\"EnableNFTables\": true' /tmp/kube-flannel.yml")
+            env.run("kubectl apply -f /tmp/kube-flannel.yml")
             env.run("kubectl create namespace %s" % stack.namespace)
             env.run("kubectl taint nodes --all node-role.kubernetes.io/control-plane-")
     else:
         # Slave
         if "No such file" in env.run("stat ~/.kube_slave", hide=True, ignore_errors=True)["stderr"]:
-            join_cmd = "kubeadm join %s:6443 --token %s --discovery-token-unsafe-skip-ca-verification --ignore-preflight-errors=NumCPU,SystemVerification,swap"
+            join_cmd = "kubeadm join %s:6443 --token %s --discovery-token-unsafe-skip-ca-verification --ignore-preflight-errors=NumCPU,SystemVerification"
             # hide=True keeps the token out of the console; echo a masked copy instead.
             print("\033[32m    - [%s] Executing %s\033[0m" % (env.name, join_cmd % (stack.root_instance.public_ip, "******")))
             env.run(join_cmd % (stack.root_instance.public_ip, get_kubeadm_token(stack)), hide=True)

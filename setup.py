@@ -7,7 +7,7 @@ setup(
    description="Tool for deploy services using kubernetes",
    author="Andrii Bohomolov",
    packages=find_packages(),
-   package_data={"deploy": ["templates/*.yml", "templates/*.json"]},
+   package_data={"deploy": ["templates/*.yml", "templates/*.json", "templates/*.sh"]},
    scripts=[
       "scripts/d"
    ],
