@@ -26,7 +26,7 @@ def build_docker_image_prod(stack, env, service):
     print(" - Building docker image")
     if service.build:
         docker_manager.build_image("_lib", "%s_lib" % stack.namespace)
-        docker_manager.build_image(service.build, str(service), docker_file=service.docker_file)
+        docker_manager.build_image(service.build, str(service), docker_file=service.docker_file, build_args=service.build_args)
         result = docker_manager.push_image(str(service), "registry:5000")
         cleanup_docker_build_cache(stack, env)
         return result

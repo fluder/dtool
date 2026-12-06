@@ -54,10 +54,11 @@ class Service:
     mem_limit: Optional[str]
     replicas: Optional[int]
     groups: Optional[List[str]]
+    build_args: Optional[Dict]
 
     def __init__(self, name, build=None, docker_file=None, run=None, cmd=None,
                  volumes=None, env=None, expose=None, is_privileged=False, network=None, pid=None, mem_limit=None,
-                 instance=None, replicas=None, groups=None):
+                 instance=None, replicas=None, groups=None, build_args=None):
         self.name = name
         self.instance = None
         self.build = build
@@ -74,6 +75,7 @@ class Service:
         self.instance = instance
         self.replicas = replicas
         self.groups = groups
+        self.build_args = build_args or {}
 
     def __str__(self):
         return self.name
@@ -129,7 +131,8 @@ class Stack:
                 mem_limit=service_opts.get("mem_limit"),
                 instance=self.instances.get(service_opts["instance"]) if "instance" in service_opts else None,
                 replicas=service_opts.get("replicas"),
-                groups=service_opts.get("groups")
+                groups=service_opts.get("groups"),
+                build_args=service_opts.get("build_args")
             )
             for group in (self.services[service_name].groups or []):
                 self.groups[group].append(service)

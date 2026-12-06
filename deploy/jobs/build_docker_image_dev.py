@@ -19,7 +19,7 @@ def build_docker_image_dev(stack, env, service):
         image_name = str(service)
         tmp_dir = tempfile.mktemp(dir=DEPLOY_TMP_DIR)
         env.run("cp -R %s %s" % (service.build, tmp_dir), ignore_errors=False)
-        docker_manager.build_image(tmp_dir, str(service), docker_file=service.docker_file)
+        docker_manager.build_image(tmp_dir, str(service), docker_file=service.docker_file, build_args=service.build_args)
         env.run("rm -Rf %s" % tmp_dir, ignore_errors=True)
     elif service.run:
         image_name = service.run

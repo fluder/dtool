@@ -1,4 +1,5 @@
 import json
+import shlex
 from time import sleep
 
 
@@ -83,9 +84,12 @@ class DockerManager:
         self.env.run("docker pull %s" % name, ignore_errors=False)
         return self.get_images(True)[name.split(':')[0]]
 
-    def build_image(self, path, name, docker_file="Dockerfile"):
+    def build_image(self, path, name, docker_file="Dockerfile", build_args=None):
+        build_args_str = "".join(
+            " --build-arg %s" % shlex.quote("%s=%s" % (k, v)) for k, v in (build_args or {}).items()
+        )
         self.env.run(
-            "docker build --platform linux/amd64 --label \"STACK_ID=%s\" -t %s -f %s/%s %s" % (self.stack.vars["stack_id"], name, path, docker_file, path),
+            "docker build --platform linux/amd64 --label \"STACK_ID=%s\"%s -t %s -f %s/%s %s" % (self.stack.vars["stack_id"], build_args_str, name, path, docker_file, path),
             ignore_errors=False
         )
         return self.get_images(True)[name]
