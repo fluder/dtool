@@ -10,6 +10,16 @@ KUBERNETES_VERSION = "1.37"
 # Docker apt repo codename used when download.docker.com has no repo for the host's Ubuntu release yet.
 DOCKER_FALLBACK_CODENAME = "noble"
 
+# Removes "registry" from every /etc/hosts line (a line whose only name it is goes, other names
+# on a line stay) and appends the loopback line; a no-op when that is already the only mapping.
+_REGISTRY_LINE_RE = r"^[^#]*[[:space:]]registry([[:space:]]|$)"
+_REGISTRY_ONLY_RE = r"^[[:space:]]*[^#[:space:]]+[[:space:]]+registry[[:space:]]*(#.*)?$"
+REGISTRY_HOSTS_CMD = (
+    "if [ \"$(grep -cE '%(re)s' /etc/hosts)\" != 1 ] || ! grep -qE '^127\\.0\\.0\\.1[[:space:]]+registry[[:space:]]*$' /etc/hosts; "
+    "then sed -i -E -e '/%(only)s/d' -e '/^[[:space:]]*#/!s/[[:space:]]+registry([[:space:]]|$)/\\1/g' /etc/hosts"
+    " && echo '127.0.0.1 registry' >> /etc/hosts; fi"
+) % {"re": _REGISTRY_LINE_RE, "only": _REGISTRY_ONLY_RE}
+
 KUBEADM_TOKEN_RE = re.compile(r"^[a-z0-9]{6}\.[a-z0-9]{16}$")
 # Placeholders from vault.example.yml / docs and the kubeadm docs example: publicly known, never valid.
 KUBEADM_TOKEN_EXAMPLES = {"changeme", "abcdef.0123456789abcdef"}
@@ -56,10 +66,15 @@ def bootstrap_instance(stack, env, instance):
         print(" - Setting up host")
         env.run("echo \"\" >> /etc/hosts")
         env.run("echo \"%s %s\" >> /etc/hosts" % (instance.public_ip, instance))
-        env.run("echo \"%s %s\" >> /etc/hosts" % (instance.public_ip, "registry"))
         env.run("echo %s > /etc/hostname" % str(instance))
         env.run("hostname %s" % str(instance))
         env.reboot()
+
+    # The registry listens on loopback only (it must not be reachable from the internet),
+    # so "registry" has to resolve to 127.0.0.1 on every node. Applied on every bootstrap:
+    # it also replaces the public-IP line written by older versions.
+    print(" - Pointing registry to 127.0.0.1")
+    env.run(REGISTRY_HOSTS_CMD)
 
     print(" - Checking for docker")
     if "command not found" in env.run("docker --version", hide=True, ignore_errors=True)["stderr"]:
