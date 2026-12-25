@@ -18,7 +18,7 @@ environment name (default: `prod`):
 ```
 d list                              # list services and their status
 d deploy [<services>...]            # build and deploy (all if none given)
-d restart <services>...             # stop + deploy
+d restart <services>...             # restart on the same image (no rebuild)
 d stop <services>...                # remove deployment and service
 d log <services>...                 # tail logs
 d exec <service> <command>...       # run a command in the container

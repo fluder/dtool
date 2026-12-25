@@ -136,6 +136,16 @@ class KubeManager:
                 #     ignore_errors=True
                 # )
 
+    def restart_deployment(self, name, namespace=None):
+        namespace = namespace or "default"
+        self.env.run(
+            "kubectl rollout restart deployment/%s --namespace=%s" % (
+                name,
+                namespace
+            ),
+            ignore_errors=False
+        )
+
     def remove_deployment(self, name, namespace=None):
         namespace = namespace or "default"
         self.env.run(
