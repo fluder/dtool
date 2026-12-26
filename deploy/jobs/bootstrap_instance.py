@@ -112,7 +112,7 @@ def bootstrap_instance(stack, env, instance):
     env.put(render_template_simple("ufw-pod-network.sh", {"pod_cidr": POD_CIDR}), "/tmp/ufw-pod-network.sh")
     env.run("bash /tmp/ufw-pod-network.sh")
 
-    print(" - Blocking Kubernetes and NodePort ports from outside")
+    print(" - Blocking Kubernetes, etcd and VXLAN ports from outside")
     if "command not found" in env.run("nft --version", hide=True, ignore_errors=True)["stderr"]:
         env.run("apt-get install -y nftables")
     # Other cluster nodes keep their cluster ports; a single node has no peers.

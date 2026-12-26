@@ -46,11 +46,9 @@ ${jumps}    }
         ip saddr {{ peer }} tcp dport { 2379, 2380, 6443, 10250 } accept
 {%- endif %}
 {%- endfor %}
-        # Block Kubernetes, etcd, VXLAN and NodePort ports from outside.
+        # Block Kubernetes, etcd and VXLAN ports from outside.
         tcp dport { 2379, 2380, 6443, 10250, 10256 } drop
         udp dport { 8472 } drop
-        tcp dport 30000-32767 drop
-        udp dport 30000-32767 drop
     }
 }
 EOF

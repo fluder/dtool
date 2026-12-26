@@ -1,5 +1,5 @@
 [Unit]
-Description=dtool firewall: block Kubernetes and NodePort ports from outside
+Description=dtool firewall: block Kubernetes, etcd and VXLAN ports from outside
 Wants=network-online.target
 After=network-online.target
 
