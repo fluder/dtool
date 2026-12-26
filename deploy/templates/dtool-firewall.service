@@ -1,0 +1,12 @@
+[Unit]
+Description=dtool firewall: block Kubernetes and NodePort ports from outside
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /etc/dtool-firewall/apply.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

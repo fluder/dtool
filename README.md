@@ -96,6 +96,22 @@ service definitions. Keys read by `d` itself:
   for image builds.
 - `docker_cache_limit` (optional, default `10GB`): build cache limit on nodes.
 
+## Firewall
+
+`d bootstrap` installs `/etc/dtool-firewall/apply.sh`, a small script with a
+fixed nftables blocklist, applies it and enables `dtool-firewall.service` to
+re-apply it at boot. Incoming traffic from outside on the node's outer network
+interface(s) is dropped only for Kubernetes 6443, 10250 and 10256, etcd 2379
+and 2380, UDP 8472 (pod network VXLAN) and TCP+UDP NodePorts 30000-32767,
+for IPv4 and IPv6. Everything else, including SSH, 80/443 and project ports,
+stays open; the list is fixed and not configurable.
+
+The rules run in the `prerouting` hook at priority `mangle` (-150), before
+kube-proxy's DNAT/redirect rules (`dstnat`, -100) and filter/ufw chains (0),
+and only match the outer interface(s), so loopback and pod/bridge/tunnel
+traffic keep working. On multi-node clusters the other node addresses may
+still reach UDP 8472 and TCP 6443, 10250, 2379 and 2380. ufw is not changed.
+
 ## Secrets and SSH key
 
 `vault.yml` holds secrets (passwords, tokens, domains). It is loaded as a

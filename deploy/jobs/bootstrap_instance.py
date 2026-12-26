@@ -112,6 +112,18 @@ def bootstrap_instance(stack, env, instance):
     env.put(render_template_simple("ufw-pod-network.sh", {"pod_cidr": POD_CIDR}), "/tmp/ufw-pod-network.sh")
     env.run("bash /tmp/ufw-pod-network.sh")
 
+    print(" - Blocking Kubernetes and NodePort ports from outside")
+    if "command not found" in env.run("nft --version", hide=True, ignore_errors=True)["stderr"]:
+        env.run("apt-get install -y nftables")
+    # Other cluster nodes keep their cluster ports; a single node has no peers.
+    peers = sorted({str(other.public_ip) for other in stack.instances.values() if other is not instance})
+    print(" - Installing dtool firewall script (cluster peers: %s)" % (", ".join(peers) or "none"))
+    env.run("mkdir -p /etc/dtool-firewall && chmod 700 /etc/dtool-firewall", hide=True)
+    env.put(render_template_simple("firewall.sh", {"peers": peers}), "/etc/dtool-firewall/apply.sh")
+    env.run("chmod 700 /etc/dtool-firewall/apply.sh", hide=True)
+    env.put(render_template_simple("dtool-firewall.service", {}), "/etc/systemd/system/dtool-firewall.service")
+    env.run("systemctl daemon-reload && systemctl enable dtool-firewall.service && systemctl restart dtool-firewall.service", hide=True)
+
     print(" - Checking for kubernetes")
     if "command not found" in env.run("kubeadm", hide=True, ignore_errors=True)["stderr"]:
         print(" - Setting up kubernetes")
