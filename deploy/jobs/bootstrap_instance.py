@@ -70,7 +70,11 @@ def bootstrap_instance(stack, env, instance):
         env.run("echo \"%s %s\" >> /etc/hosts" % (instance.public_ip, instance))
         env.run("echo %s > /etc/hostname" % str(instance))
         env.run("hostname %s" % str(instance))
-        env.reboot()
+        try:
+            env.reboot()
+        except RuntimeError as error:
+            print(error)
+            raise SystemExit(1)
 
     # The registry listens on loopback only (it must not be reachable from the internet),
     # so "registry" has to resolve to 127.0.0.1 on every node. Applied on every bootstrap:

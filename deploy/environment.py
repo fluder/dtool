@@ -5,9 +5,11 @@ from os import getcwd
 from subprocess import Popen, PIPE
 from threading import Thread
 
-from time import sleep
+from time import monotonic, sleep
 
 from paramiko import SSHClient, AutoAddPolicy, RSAKey
+
+REBOOT_WAIT_TIMEOUT = 300
 
 
 class Environment:
@@ -136,7 +138,8 @@ class SSHEnvironment(Environment):
                 raise
             except Exception as e:
                 attempts += 1
-                print("\033[31m%s\033[0m" % e)
+                if not hide:
+                    print("\033[31m%s\033[0m" % e)
                 if self._client:
                     self._client.close()
                 self._client = None
@@ -146,10 +149,21 @@ class SSHEnvironment(Environment):
 
     def reboot(self):
         up_since = self.run("uptime -s", hide=True)["stdout"]
-        self.run("reboot", ignore_errors=True)
+        try:
+            self.run("reboot", ignore_errors=True, retries=1, hide=True)
+        except RuntimeError:
+            pass
+        deadline = monotonic() + REBOOT_WAIT_TIMEOUT
         while True:
-            if self.run("uptime -s", hide=True)["stdout"] != up_since:
-                return
+            try:
+                if self.run("uptime -s", hide=True, retries=1)["stdout"] != up_since:
+                    return
+            except RuntimeError:
+                pass
+            remaining = deadline - monotonic()
+            if remaining <= 0:
+                raise RuntimeError("Server did not come back after the reboot")
+            sleep(min(1, remaining))
 
     def cd(self, path):
         if not path.startswith("/"):
