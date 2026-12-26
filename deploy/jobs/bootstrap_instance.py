@@ -9,6 +9,8 @@ from deploy.utils import render_template_simple
 KUBERNETES_VERSION = "1.37"
 # Docker apt repo codename used when download.docker.com has no repo for the host's Ubuntu release yet.
 DOCKER_FALLBACK_CODENAME = "noble"
+# Flannel pod subnet, shared by kubeadm-args.yml (podSubnet) and the ufw rules in ufw-pod-network.sh.
+POD_CIDR = "10.244.0.0/16"
 
 # Removes "registry" from every /etc/hosts line (a line whose only name it is goes, other names
 # on a line stay) and appends the loopback line; a no-op when that is already the only mapping.
@@ -106,6 +108,10 @@ def bootstrap_instance(stack, env, instance):
     env.put(render_template_simple("node-setup.sh", {}), "/tmp/node-setup.sh")
     env.run("bash /tmp/node-setup.sh")
 
+    print(" - Allowing pod network through ufw")
+    env.put(render_template_simple("ufw-pod-network.sh", {"pod_cidr": POD_CIDR}), "/tmp/ufw-pod-network.sh")
+    env.run("bash /tmp/ufw-pod-network.sh")
+
     print(" - Checking for kubernetes")
     if "command not found" in env.run("kubeadm", hide=True, ignore_errors=True)["stderr"]:
         print(" - Setting up kubernetes")
@@ -122,7 +128,7 @@ def bootstrap_instance(stack, env, instance):
         # Master
         if "No such file" in env.run("stat ~/.kube", hide=True, ignore_errors=True)["stderr"]:
             env.put(
-                render_template_simple("kubeadm-args.yml", {"kubeadm_token": get_kubeadm_token(stack)}),
+                render_template_simple("kubeadm-args.yml", {"kubeadm_token": get_kubeadm_token(stack), "pod_cidr": POD_CIDR}),
                 "/tmp/kubeadm-args.yml"
             )
             env.run("kubeadm init --config /tmp/kubeadm-args.yml --ignore-preflight-errors=NumCPU,SystemVerification")
