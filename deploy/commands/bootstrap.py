@@ -16,4 +16,4 @@ def bootstrap_command(stack):
         env = EnvironmentFactory.get_remote(instance.public_ip, instance.public_port)
         bootstrap_instance(stack, env, instance)
     bootstrap_kubernetes(stack, env)
-    deploy_command(stack.mode, stack, "registry")
+    deploy_command(stack.mode, stack, "registry", follow=False)
