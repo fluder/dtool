@@ -7,7 +7,9 @@ spec:
   selector:
     matchLabels:
       name: {{ name }}
-  replicas: {{ replicas }}
+  replicas: {{ replicas }}{% if volumes %}
+  strategy:
+    type: Recreate{% endif %}
   template:
     metadata:
       labels:

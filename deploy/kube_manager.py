@@ -139,15 +139,61 @@ class KubeManager:
                 #     ignore_errors=True
                 # )
 
-    def restart_deployment(self, name, namespace=None):
+    def wait_for_deployment(self, name, namespace=None, timeout=None):
         namespace = namespace or "default"
-        self.env.run(
-            "kubectl rollout restart deployment/%s --namespace=%s" % (
-                name,
-                namespace
-            ),
-            ignore_errors=False
-        )
+        if timeout is None:
+            timeout = DEFAULT_LOG_TIMEOUT
+        try:
+            result = self.env.run(
+                "sh -c 'kubectl rollout status deployment/%s --namespace=%s --timeout=%ss 2>&1; echo ROLLOUT_RC=$?'" % (
+                    name,
+                    namespace,
+                    "%g" % timeout
+                ),
+                ignore_errors=True
+            )
+        except Exception as error:
+            raise RuntimeError(
+                "Deployment %s in namespace %s was not ready within %s seconds: %s" % (
+                    name,
+                    namespace,
+                    timeout,
+                    error
+                )
+            ) from error
+        result = result or {}
+        lines = [line for line in (result.get("stdout") or "").splitlines() if line.strip()]
+        rc = lines.pop() if lines and lines[-1].startswith("ROLLOUT_RC=") else ""
+        output = "\n".join(lines).strip() or (result.get("stderr") or "").strip()
+        if rc != "ROLLOUT_RC=0":
+            raise RuntimeError(
+                "Deployment %s in namespace %s was not ready within %s seconds: %s" % (
+                    name,
+                    namespace,
+                    timeout,
+                    output or "kubectl rollout status failed"
+                )
+            )
+
+    def restart_deployment(self, name, namespace=None, timeout=None):
+        namespace = namespace or "default"
+        try:
+            self.env.run(
+                "kubectl rollout restart deployment/%s --namespace=%s" % (
+                    name,
+                    namespace
+                ),
+                ignore_errors=False
+            )
+        except Exception as error:
+            raise RuntimeError(
+                "Failed to restart deployment %s in namespace %s: %s" % (
+                    name,
+                    namespace,
+                    error
+                )
+            ) from error
+        self.wait_for_deployment(name, namespace, timeout=timeout)
 
     def remove_deployment(self, name, namespace=None):
         namespace = namespace or "default"
@@ -203,8 +249,11 @@ class KubeManager:
                     ) from error
                 sleep(min(1, remaining))
 
-    def logs_group(self, group, namespace=None, tail=100, follow=True):
+    def logs_group(self, group, namespace=None, tail=100, follow=True, timeout=None):
         namespace = namespace or "default"
+        if timeout is None:
+            timeout = DEFAULT_LOG_TIMEOUT
+        started_at = monotonic()
         while True:
             try:
                 self.env.run(
@@ -216,8 +265,16 @@ class KubeManager:
                     )
                 )
                 break
-            except Exception:
-                sleep(1)
+            except Exception as error:
+                remaining = timeout - (monotonic() - started_at)
+                if remaining <= 0:
+                    raise RuntimeError(
+                        "Timed out after %s seconds waiting for logs of group %s" % (
+                            timeout,
+                            group
+                        )
+                    ) from error
+                sleep(min(1, remaining))
 
     def attach(self, service, namespace=None):
         self.env.run(

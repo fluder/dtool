@@ -31,7 +31,13 @@ def deploy_command(mode, stack, service_names=None, background=False, follow=Tru
     else:
         for service in services_to_deploy:
             print("\033[1;37;40mDeploying service %s\033[0m" % (service.name,))
-            deploy(mode, stack, service)
+            try:
+                deploy(mode, stack, service)
+            except RuntimeError as error:
+                if mode != "prod":
+                    raise
+                print("\033[31mDeploy failed for service %s: %s\033[0m" % (service.name, error))
+                raise SystemExit(1)
 
         if not background:
             log_command(mode, stack, service_names[-1], follow=follow)

@@ -43,3 +43,4 @@ def deploy_kubernetes_service(mode, stack, env, service):
     containers = kube_manager.get_containers()
     if str(service) not in containers:
         kube_manager.add_deployment(**add_deployment_parms)
+    kube_manager.wait_for_deployment(str(service), stack.namespace)

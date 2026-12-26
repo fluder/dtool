@@ -30,6 +30,44 @@ d gc                                # garbage-collect unused images
 d test deploy webapp
 ```
 
+## Deploy and restart behaviour
+
+Prod deploys (`d deploy`, and the `registry` service deployed by `d bootstrap`)
+wait for every Kubernetes deployment to become ready after creating it, one
+service at a time, before moving to the next service and before following
+logs. A wait failure prints `Deploy failed for service <name>: ...` and exits
+nonzero without following logs; a failure on an earlier service stops later
+deploys.
+
+Deploy and restart share one wait, `KubeManager.wait_for_deployment`, which
+runs the read-only `kubectl rollout status deployment/<name>
+--namespace=<ns> --timeout=<N>s` for up to 120 seconds by default. A failed or
+timed-out wait raises a clear error naming the deployment, namespace and
+timeout together with `kubectl`'s own message.
+
+`d restart <services>...` restarts Kubernetes deployments using their current
+image (no build) and waits for them with the same mechanism:
+
+- Services that declare `volumes` in `services.yml` get the `Recreate`
+  deployment strategy in their rendered deployment template. The old pod
+  stops before the new one starts, so two pods never mount the same volume at
+  once; a short gap is expected. Stateless services keep Kubernetes' default
+  `RollingUpdate` strategy. Existing deployments are not patched or migrated
+  by restart: deployments created before this template change keep their
+  strategy (default `RollingUpdate`) until they are redeployed with the new
+  template.
+- After `kubectl rollout restart`, restart waits for the deployment to become
+  ready for up to 120 seconds. A failed or timed-out wait prints an error and
+  exits nonzero.
+- If the deployment does not exist, it is recreated from the last pushed
+  image and service config (which may be a different build than the one that
+  ran before); restart prints this clearly, then waits for the deployment to
+  become ready.
+- Following logs (`d restart`, `d log`, default follow mode) retries for at
+  most 120 seconds while the pod is unavailable, then fails with an error
+  instead of waiting forever. `--no-follow` skips log following but readiness
+  is still awaited; `d log --no-follow` still exits after fetching logs.
+
 ## Stack layout
 
 ```
