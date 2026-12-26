@@ -2,11 +2,14 @@ import json
 import shlex
 from io import StringIO
 
-from time import sleep
+from time import monotonic, sleep
 
 from copy import copy
 
 from deploy.utils import render_template
+
+
+DEFAULT_LOG_TIMEOUT = 120
 
 
 class KubeManager:
@@ -173,8 +176,11 @@ class KubeManager:
             else:
                 alive = False
 
-    def logs(self, service, namespace=None, tail=100, follow=True):
+    def logs(self, service, namespace=None, tail=100, follow=True, timeout=None):
         namespace = namespace or "default"
+        if timeout is None:
+            timeout = DEFAULT_LOG_TIMEOUT
+        started_at = monotonic()
         while True:
             try:
                 self.env.run(
@@ -186,8 +192,16 @@ class KubeManager:
                     )
                 )
                 break
-            except Exception:
-                sleep(1)
+            except Exception as error:
+                remaining = timeout - (monotonic() - started_at)
+                if remaining <= 0:
+                    raise RuntimeError(
+                        "Timed out after %s seconds waiting for logs of service %s" % (
+                            timeout,
+                            service
+                        )
+                    ) from error
+                sleep(min(1, remaining))
 
     def logs_group(self, group, namespace=None, tail=100, follow=True):
         namespace = namespace or "default"
