@@ -55,7 +55,8 @@ class LocalEnvironment(Environment):
             raise RuntimeError("Return code is %s" % p.returncode)
         return {
             "stdout": "\n".join(stdout_lines),
-            "stderr": "\n".join(stderr_lines)
+            "stderr": "\n".join(stderr_lines),
+            "returncode": p.returncode
         }
 
     def cd(self, path):
@@ -173,7 +174,7 @@ class SSHEnvironment(Environment):
 
     def sync(self, local_dir, remote_dir, exclude, delete):
         local_env = LocalEnvironment()
-        local_env.run(
+        result = local_env.run(
             "rsync -L -v -a -r -e \"ssh %s -oStrictHostKeyChecking=no -p%s\" %s%s%s root@%s:%s" % (
                 "-iroot.pem",
                 self.port,
@@ -182,8 +183,21 @@ class SSHEnvironment(Environment):
                 local_dir,
                 self.hostname,
                 remote_dir
-            )
+            ),
+            ignore_errors=True
         )
+        if result["returncode"]:
+            stderr = result["stderr"]
+            if (
+                "error in libcrypto" in stderr
+                or "Load key" in stderr
+                or "Permission denied (publickey)" in stderr
+            ):
+                raise RuntimeError(
+                    "Copy failed: private key file root.pem cannot be read or used by ssh/rsync. "
+                    "Check that root.pem is a readable private key ending with a line break."
+                )
+            raise RuntimeError("Return code is %s" % result["returncode"])
 
     def put(self, data, path):
         sftp = self._client.open_sftp()
